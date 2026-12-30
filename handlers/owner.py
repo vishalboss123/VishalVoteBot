@@ -9,6 +9,23 @@ from config import OWNER_ID
 
 def register_owner_handlers(app: Client):
 
+    @app.on_message(filters.command("ownerhelp") & filters.private)
+    @owner_only
+    async def owner_help_cmd(client: Client, message: Message):
+        await message.reply(
+            "👑 <b>OWNER COMMANDS</b>\\n\\n"
+            "🔹 <code>/ownerhelp</code> — Show this owner command guide.\\n"
+            "🔹 <code>/createplan &lt;name&gt; &lt;days&gt; &lt;max_ga&gt; &lt;price&gt;</code> — Create a subscription plan.\\n"
+            "🔹 <code>/deleteplan &lt;name&gt;</code> — Delete a plan.\\n"
+            "🔹 <code>/listplans</code> — List all plans.\\n"
+            "🔹 <code>/gencode &lt;plan_name&gt;</code> — Generate a redeem code (valid for 12 hours).\\n"
+            "🔹 <code>/listcodes</code> — List unused active redeem codes.\\n"
+            "🔹 <code>/unban &lt;user_id&gt;</code> — Remove a user's ban.\\n"
+            "🔹 <code>/stats</code> — Show bot statistics.\\n\\n"
+            "🔒 <b>Security:</b> These owner commands are restricted by the OWNER_ID check.\\n"
+            "Payment requests are currently reviewed using the existing Approve / Reject buttons."
+        )
+
     @app.on_message(filters.command("createplan") & filters.private)
     @owner_only
     async def create_plan_cmd(client: Client, message: Message):
