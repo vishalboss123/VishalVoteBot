@@ -637,3 +637,19 @@ async def get_payment_info():
 
 async def delete_payment_info():
     await _db["bot_settings"].delete_one({"_id": "payment_info"})
+
+async def set_upi_id(upi_id: str):
+    await _db["bot_settings"].update_one(
+        {"_id": "payment_upi"},
+        {"$set": {"value": upi_id, "updated_at": datetime.datetime.utcnow()}},
+        upsert=True
+    )
+
+
+async def get_upi_id():
+    doc = await _db["bot_settings"].find_one({"_id": "payment_upi"})
+    return doc.get("value") if doc else None
+
+
+async def delete_upi_id():
+    await _db["bot_settings"].delete_one({"_id": "payment_upi"})
