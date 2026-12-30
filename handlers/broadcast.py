@@ -43,52 +43,74 @@ async def _send_broadcast(client, owner_id, draft, status_message):
     if _SEND_LOCK.locked():
         await status_message.edit_text("⚠️ A broadcast is already running. Please wait.")
         return
+
     async with _SEND_LOCK:
         _CANCEL_EVENT.clear()
         await db.save_broadcast_draft(owner_id, {**draft, "status": "sending"})
-        users = await db.get_broadcast_user_ids()
-        total = len(users)
         sent = failed = skipped = 0
-        keyboard = _keyboard(draft.get("buttons", []))
-        await status_message.edit_text(f"📣 <b>Broadcast started</b>\n\nTotal registered users: <b>{total}</b>")
+        total = 0
         cancelled = False
-        for user_id in users:
-            if _CANCEL_EVENT.is_set():
-                cancelled = True
-                break
-            if user_id == owner_id or await db.is_user_banned(user_id):
-                skipped += 1
-                continue
+        try:
+            users = await db.get_broadcast_user_ids()
+            total = len(users)
+            keyboard = _keyboard(draft.get("buttons", []))
+            await status_message.edit_text(
+                f"📣 <b>Broadcast started</b>\\n\\nTotal registered users: <b>{total}</b>"
+            )
+
+            for user_id in users:
+                if _CANCEL_EVENT.is_set():
+                    cancelled = True
+                    break
+                if user_id == owner_id or await db.is_user_banned(user_id):
+                    skipped += 1
+                    continue
+
+                while True:
+                    try:
+                        await client.copy_message(
+                            chat_id=user_id,
+                            from_chat_id=draft["source_chat_id"],
+                            message_id=draft["source_message_id"],
+                            reply_markup=keyboard
+                        )
+                        sent += 1
+                        await asyncio.sleep(0.05)
+                        break
+                    except FloodWait as exc:
+                        wait_seconds = max(1, int(getattr(exc, "value", 1)))
+                        print(f"[BROADCAST] FloodWait {wait_seconds}s")
+                        await asyncio.sleep(wait_seconds)
+                    except Exception as exc:
+                        failed += 1
+                        print(f"[BROADCAST] Failed for {user_id}: {exc}")
+                        break
+
+            if cancelled:
+                await db.save_broadcast_draft(owner_id, {**draft, "status": "draft"})
+            else:
+                await db.delete_broadcast_draft(owner_id)
+
+            await status_message.edit_text(
+                ("🛑 <b>Broadcast stopped</b>" if cancelled else "✅ <b>Broadcast completed</b>")
+                + f"\\n\\n👥 Total users: <b>{total}</b>"
+                + f"\\n✅ Sent: <b>{sent}</b>"
+                + f"\\n❌ Failed: <b>{failed}</b>"
+                + f"\\n⏭ Skipped (owner/banned): <b>{skipped}</b>"
+                + ("\\nDraft preserved. Use /bcsend to send again." if cancelled else "\\n🏁 All recipients processed.")
+            )
+        except Exception as exc:
+            print(f"[BROADCAST] Fatal error: {exc}")
+            await db.save_broadcast_draft(owner_id, {**draft, "status": "draft"})
             try:
-                await client.copy_message(
-                    chat_id=user_id, from_chat_id=draft["source_chat_id"],
-                    message_id=draft["source_message_id"], reply_markup=keyboard
+                await status_message.edit_text(
+                    f"❌ <b>Broadcast paused due to an error.</b>\\n<code>{str(exc)[:300]}</code>\\n\\n"
+                    "Your draft has been preserved. Fix the issue and use /bcsend again."
                 )
-                sent += 1
-                await asyncio.sleep(0.05)
-            except FloodWait as exc:
-                await asyncio.sleep(max(1, int(exc.value)))
-                try:
-                    await client.copy_message(
-                        chat_id=user_id, from_chat_id=draft["source_chat_id"],
-                        message_id=draft["source_message_id"], reply_markup=keyboard
-                    )
-                    sent += 1
-                except Exception as retry_error:
-                    failed += 1
-                    print(f"[BROADCAST] Retry failed for {user_id}: {retry_error}")
-            except Exception as exc:
-                failed += 1
-                print(f"[BROADCAST] Failed for {user_id}: {exc}")
-        await db.delete_broadcast_draft(owner_id)
-        await status_message.edit_text(
-            "✅ <b>Broadcast completed</b>\n\n"
-            f"👥 Total users: <b>{total}</b>\n"
-            f"✅ Sent: <b>{sent}</b>\n"
-            f"❌ Failed: <b>{failed}</b>\n"
-            f"⏭ Skipped (owner/banned): <b>{skipped}</b>\n"
-            + ("🛑 Broadcast was cancelled by owner." if cancelled else "🏁 All recipients processed.")
-        )
+            except Exception:
+                pass
+        finally:
+            _CANCEL_EVENT.clear()
 
 
 def register_broadcast_handlers(app: Client):
@@ -256,8 +278,12 @@ def register_broadcast_handlers(app: Client):
     async def bc_cancel(client: Client, message: Message):
         draft = await db.get_broadcast_draft(OWNER_ID)
         if draft and draft.get("status") == "sending":
-            _CANCEL_EVENT.set()
-            await message.reply("🛑 Cancellation requested. Current send will stop safely.")
+            if _SEND_LOCK.locked():
+                _CANCEL_EVENT.set()
+                await message.reply("🛑 Cancellation requested. Current send will stop safely.")
+            else:
+                await db.save_broadcast_draft(OWNER_ID, {**draft, "status": "draft"})
+                await message.reply("✅ Stale broadcast state recovered. Draft is ready again.")
             return
         await db.delete_broadcast_draft(OWNER_ID)
         await message.reply("✅ Broadcast draft cancelled.")
