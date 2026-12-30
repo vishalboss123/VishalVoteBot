@@ -12,7 +12,12 @@ def owner_only(func):
         elif isinstance(update, CallbackQuery):
             user_id = update.from_user.id if update.from_user else None
 
-        if user_id != OWNER_ID:
+        try:
+            owner_id = int(OWNER_ID)
+        except (TypeError, ValueError):
+            owner_id = None
+
+        if user_id != owner_id:
             if isinstance(update, Message):
                 await update.reply("<emoji id=5399849634350768407>❌</emoji> This command is restricted to the bot owner.")
             elif isinstance(update, CallbackQuery):
