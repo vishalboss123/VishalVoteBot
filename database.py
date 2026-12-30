@@ -653,3 +653,19 @@ async def get_upi_id():
 
 async def delete_upi_id():
     await _db["bot_settings"].delete_one({"_id": "payment_upi"})
+
+async def set_payment_qr_file_id(file_id: str):
+    await _db["bot_settings"].update_one(
+        {"_id": "payment_qr"},
+        {"$set": {"file_id": file_id, "updated_at": datetime.datetime.utcnow()}},
+        upsert=True
+    )
+
+
+async def get_payment_qr_file_id():
+    doc = await _db["bot_settings"].find_one({"_id": "payment_qr"})
+    return doc.get("file_id") if doc else None
+
+
+async def delete_payment_qr_file_id():
+    await _db["bot_settings"].delete_one({"_id": "payment_qr"})
