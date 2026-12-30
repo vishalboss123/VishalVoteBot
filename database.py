@@ -533,63 +533,107 @@ async def get_stats():
     }
 
 
-async def create_purchase_request(user_id: int, plan_name: str, plan_price: str):
+async def create_purchase_request(user_id: int, plan_name: str, plan_price: str,
+                                plan_id=None, duration_days=None, max_giveaways=None):
     user_id = safe_int(user_id)
+    now = datetime.datetime.utcnow()
     await purchase_requests_col.update_one(
         {"user_id": user_id, "status": "pending"},
-        {"$set": {
-            "user_id": user_id,
-            "plan_name": plan_name,
-            "plan_price": plan_price,
-            "status": "pending",
-            "created_at": datetime.datetime.utcnow()
-        }},
+        {"$set": {"user_id": user_id, "plan_name": plan_name, "plan_price": plan_price,
+                  "plan_id": plan_id, "duration_days": duration_days,
+                  "max_giveaways": max_giveaways, "status": "pending", "created_at": now}},
         upsert=True
     )
 
 
 async def get_pending_purchase(user_id: int):
-    return await purchase_requests_col.find_one(
-        {"user_id": user_id, "status": "pending"}
+    return await purchase_requests_col.find_one({"user_id": safe_int(user_id), "status": "pending"})
+
+
+async def mark_purchase_submitted(user_id: int):
+    now = datetime.datetime.utcnow()
+    result = await purchase_requests_col.update_one(
+        {"user_id": safe_int(user_id), "status": "pending"},
+        {"$set": {"status": "submitted", "submitted_at": now}}
     )
+    return result.modified_count > 0
 
 
-async def complete_purchase_request(user_id: int):
-    await purchase_requests_col.update_one(
-        {"user_id": user_id, "status": "pending"},
-        {"$set": {"status": "completed", "completed_at": datetime.datetime.utcnow()}}
+async def get_submitted_purchase(user_id: int):
+    return await purchase_requests_col.find_one({"user_id": safe_int(user_id), "status": "submitted"})
+
+
+async def get_submitted_purchases():
+    return await purchase_requests_col.find({"status": "submitted"}).sort("submitted_at", 1).to_list(length=100)
+
+
+async def claim_purchase_decision(user_id: int, decision: str):
+    if decision not in ("approved", "rejected", "cancelled"):
+        return None
+    return await purchase_requests_col.find_one_and_update(
+        {"user_id": safe_int(user_id), "status": "submitted"},
+        {"$set": {"status": decision, "decided_at": datetime.datetime.utcnow()}},
+        return_document=True
     )
 
 
 async def cancel_purchase_request(user_id: int):
-    await purchase_requests_col.delete_many(
-        {"user_id": user_id, "status": "pending"}
-    )
+    await purchase_requests_col.delete_many({"user_id": safe_int(user_id), "status": "pending"})
+
+
+async def get_purchase_stats():
+    rows = await purchase_requests_col.aggregate([
+        {"$group": {"_id": "$status", "count": {"$sum": 1}}}
+    ]).to_list(length=20)
+    stats = {row["_id"]: row["count"] for row in rows}
+    stats["total"] = sum(stats.values())
+    return stats
 
 
 async def can_send_purchase_request(user_id: int, cooldown_hours: int = 24) -> bool:
     cutoff = datetime.datetime.utcnow() - datetime.timedelta(hours=cooldown_hours)
     recent = await purchase_requests_col.find_one({
-        "user_id": user_id,
-        "status": "completed",
-        "completed_at": {"$gte": cutoff}
+        "user_id": safe_int(user_id),
+        "$or": [
+            {"status": "submitted", "submitted_at": {"$gte": cutoff}},
+            {"status": {"$in": ["approved", "rejected", "completed"]},
+             "$or": [{"decided_at": {"$gte": cutoff}}, {"completed_at": {"$gte": cutoff}}]}
+        ]
     })
     return recent is None
 
 
 async def get_cooldown_remaining(user_id: int, cooldown_hours: int = 24) -> str:
     cutoff = datetime.datetime.utcnow() - datetime.timedelta(hours=cooldown_hours)
-    recent = await purchase_requests_col.find_one(
-        {"user_id": user_id, "status": "completed", "completed_at": {"$gte": cutoff}},
-        sort=[("completed_at", -1)]
-    )
+    recent = await purchase_requests_col.find_one({
+        "user_id": safe_int(user_id),
+        "$or": [
+            {"status": "submitted", "submitted_at": {"$gte": cutoff}},
+            {"status": {"$in": ["approved", "rejected", "completed"]},
+             "$or": [{"decided_at": {"$gte": cutoff}}, {"completed_at": {"$gte": cutoff}}]}
+        ]
+    })
     if not recent:
         return "0 minutes"
-    
-    next_allowed = recent["completed_at"] + datetime.timedelta(hours=cooldown_hours)
-    remaining = next_allowed - datetime.datetime.utcnow()
+    last_action = recent.get("decided_at") or recent.get("completed_at") or recent.get("submitted_at")
+    remaining = last_action + datetime.timedelta(hours=cooldown_hours) - datetime.datetime.utcnow()
     hours = int(remaining.total_seconds() // 3600)
     minutes = int((remaining.total_seconds() % 3600) // 60)
-    if hours > 0:
-        return f"{hours}h {minutes}m"
-    return f"{minutes}m"
+    return f"{hours}h {minutes}m" if hours > 0 else f"{max(0, minutes)}m"
+
+
+async def set_payment_info(info: str):
+    await _db["bot_settings"].update_one(
+        {"_id": "payment_info"},
+        {"$set": {"value": info, "updated_at": datetime.datetime.utcnow()}},
+        upsert=True
+    )
+
+
+async def get_payment_info():
+    doc = await _db["bot_settings"].find_one({"_id": "payment_info"})
+    return doc.get("value") if doc else None
+
+
+async def delete_payment_info():
+    await _db["bot_settings"].delete_one({"_id": "payment_info"})
