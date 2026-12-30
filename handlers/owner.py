@@ -202,34 +202,35 @@ def register_owner_handlers(app: Client):
         if not message.reply_to_message or not message.reply_to_message.photo:
             await message.reply("Reply to a QR image with <code>/setqr</code>.")
             return
-        import os
-        from config import QR_IMAGE_PATH
-        os.makedirs(os.path.dirname(QR_IMAGE_PATH), exist_ok=True)
-        await message.reply_to_message.download(file_name=QR_IMAGE_PATH)
-        await message.reply("✅ Payment QR image saved.")
+        await db.set_payment_qr_file_id(message.reply_to_message.photo.file_id)
+        await message.reply("✅ Payment QR saved to database storage.")
 
 
     @app.on_message(filters.command("showqr") & filters.private)
     @owner_only
     async def show_qr_cmd(client: Client, message: Message):
+        file_id = await db.get_payment_qr_file_id()
+        if file_id:
+            await message.reply_photo(file_id, caption="Configured payment QR")
+            return
         import os
         from config import QR_IMAGE_PATH
-        if not os.path.exists(QR_IMAGE_PATH):
+        if os.path.exists(QR_IMAGE_PATH):
+            await message.reply_photo(QR_IMAGE_PATH, caption="Configured payment QR (legacy local file)")
+        else:
             await message.reply("No payment QR is configured.")
-            return
-        await message.reply_photo(QR_IMAGE_PATH, caption="Configured payment QR")
 
 
     @app.on_message(filters.command("deleteqr") & filters.private)
     @owner_only
     async def delete_qr_cmd(client: Client, message: Message):
+        await db.delete_payment_qr_file_id()
         import os
         from config import QR_IMAGE_PATH
         if os.path.exists(QR_IMAGE_PATH):
             os.remove(QR_IMAGE_PATH)
-            await message.reply("✅ Payment QR deleted.")
-        else:
-            await message.reply("No payment QR is configured.")
+        await message.reply("✅ Payment QR deleted.")
+
 
     @app.on_message(filters.command("createplan") & filters.private)
     @owner_only
