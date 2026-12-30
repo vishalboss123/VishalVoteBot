@@ -21,12 +21,14 @@ def _button(text: str, **kwargs):
         "select_channel:"
     )
 
-    if callback.startswith(danger_actions) or label in {"no", "reject", "remove votes", "end giveaway"}:
-        kwargs["style"] = ButtonStyle.DANGER
-    elif callback.startswith(success_actions) or label in {"yes", "approve", "join here", "join giveaway", "vote"}:
-        kwargs["style"] = ButtonStyle.SUCCESS
-    elif callback.startswith(primary_actions) or label in {"create giveaway", "manage giveaways", "manage", "leaderboard"}:
-        kwargs["style"] = ButtonStyle.PRIMARY
+    # Keep an explicitly selected style (used to balance colours in dynamic lists).
+    if "style" not in kwargs:
+        if callback.startswith(danger_actions) or label in {"no", "reject", "remove votes", "end giveaway"}:
+            kwargs["style"] = ButtonStyle.DANGER
+        elif callback.startswith(success_actions) or label in {"yes", "approve", "join here", "join giveaway", "vote"}:
+            kwargs["style"] = ButtonStyle.SUCCESS
+        elif callback.startswith(primary_actions) or label in {"create giveaway", "manage giveaways", "manage", "leaderboard"}:
+            kwargs["style"] = ButtonStyle.PRIMARY
 
     return InlineKeyboardButton(text, **kwargs)
 
@@ -39,20 +41,22 @@ def main_menu_keyboard():
             url=f"https://t.me/{BOT_USERNAME}?startchannel&admin=post_messages+edit_messages+manage_chat",
             icon_custom_emoji_id="5397916757333654639"
         )],
-        [_button(" Create Giveaway", callback_data="create_giveaway", icon_custom_emoji_id="5461131730968651745")],
-        [_button(" Manage Giveaways", callback_data="manage_giveaways", icon_custom_emoji_id="5341715473882955310")],
-        [_button(" Manage Subscription", callback_data="manage_subscription", icon_custom_emoji_id="5332290778037235887")]
+        [_button(" Create Giveaway", callback_data="create_giveaway", icon_custom_emoji_id="5461131730968651745", style=ButtonStyle.SUCCESS)],
+        [_button(" Manage Giveaways", callback_data="manage_giveaways", icon_custom_emoji_id="5341715473882955310", style=ButtonStyle.PRIMARY)],
+        [_button(" Manage Subscription", callback_data="manage_subscription", icon_custom_emoji_id="5332290778037235887", style=ButtonStyle.SUCCESS)]
     ])
 
 
 def channel_list_keyboard(channels: list, prefix: str = "select_channel"):
     buttons = []
-    for ch in channels:
+    list_styles = (ButtonStyle.PRIMARY, ButtonStyle.SUCCESS, ButtonStyle.DANGER)
+    for i, ch in enumerate(channels):
         display_name = ch["channel_name"] or f"Channel {ch['channel_id']}"
         buttons.append([_button(
             f" {display_name}",
             callback_data=f"{prefix}:{ch['channel_id']}",
-            icon_custom_emoji_id="5424818078833715060"
+            icon_custom_emoji_id="5424818078833715060",
+            style=list_styles[i % len(list_styles)]
         )])
     buttons.append([_button(" Back to Menu", callback_data="main_menu", icon_custom_emoji_id="5852498711577367193")])
     return InlineKeyboardMarkup(buttons)
@@ -90,12 +94,14 @@ def giveaway_join_keyboard(giveaway_id: str):
 
 def giveaway_list_keyboard(giveaways: list):
     buttons = []
-    for ga in giveaways:
+    list_styles = (ButtonStyle.PRIMARY, ButtonStyle.SUCCESS, ButtonStyle.DANGER)
+    for i, ga in enumerate(giveaways):
         display_name = ga["channel_name"] or f"Channel {ga['channel_id']}"
         buttons.append([_button(
             f" {display_name}",
             callback_data=f"manage_ga:{ga['giveaway_id']}",
-            icon_custom_emoji_id="5424818078833715060"
+            icon_custom_emoji_id="5424818078833715060",
+            style=list_styles[i % len(list_styles)]
         )])
     buttons.append([_button(" Back to Menu", callback_data="main_menu", icon_custom_emoji_id="5852498711577367193")])
     return InlineKeyboardMarkup(buttons)
