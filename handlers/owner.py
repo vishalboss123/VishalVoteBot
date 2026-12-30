@@ -21,10 +21,189 @@ def register_owner_handlers(app: Client):
             "🔹 <code>/gencode &lt;plan_name&gt;</code> — Generate a redeem code (valid for 12 hours).\\n"
             "🔹 <code>/listcodes</code> — List unused active redeem codes.\\n"
             "🔹 <code>/unban &lt;user_id&gt;</code> — Remove a user's ban.\\n"
-            "🔹 <code>/stats</code> — Show bot statistics.\\n\\n"
-            "🔒 <b>Security:</b> These owner commands are restricted by the OWNER_ID check.\\n"
-            "Payment requests are currently reviewed using the existing Approve / Reject buttons."
+            "🔹 <code>/stats</code> — Show bot statistics.\\n"
+            "🔹 <code>/pendingpayments</code> — List submitted payment requests.\\n"
+            "🔹 <code>/approve &lt;user_id&gt;</code> / <code>/reject &lt;user_id&gt;</code> — Review a payment.\\n"
+            "🔹 <code>/cancelpayment &lt;user_id&gt;</code> — Cancel a submitted request.\\n"
+            "🔹 <code>/paymentstats</code> — Show payment request totals.\\n"
+            "🔹 <code>/setqr</code> / <code>/showqr</code> / <code>/deleteqr</code> — Manage QR image.\\n"
+            "🔹 <code>/setpayinfo &lt;text&gt;</code> / <code>/payinfo</code> / <code>/deletepayinfo</code> — Manage instructions.\\n\\n"
+            "🔒 <b>Security:</b> These owner commands are restricted by the OWNER_ID check."
         )
+
+
+    async def process_purchase_decision(client: Client, user_id: int, decision: str):
+        purchase = await db.claim_purchase_decision(user_id, decision)
+        if not purchase:
+            return False, "No submitted payment request found for this user."
+
+        if decision == "approved":
+            plan = None
+            if purchase.get("plan_id"):
+                plan = await db.get_plan_by_id(purchase["plan_id"])
+            if not plan:
+                plan = await db.get_plan_by_name(purchase.get("plan_name", ""))
+            if not plan:
+                await db.purchase_requests_col.update_one(
+                    {"_id": purchase["_id"], "status": "approved"},
+                    {"$set": {"status": "submitted"}, "$unset": {"decided_at": ""}}
+                )
+                return False, "Plan not found; request returned to review queue."
+
+            sub_id = generate_sub_id()
+            await db.create_subscription(
+                user_id=user_id, plan_name=plan["name"], sub_id=sub_id,
+                duration_days=purchase.get("duration_days") or plan["duration_days"],
+                max_giveaways=purchase.get("max_giveaways") or plan["max_giveaways"]
+            )
+            try:
+                from utils.helpers import format_subscription_info
+                info = format_subscription_info(await db.get_subscription_info(user_id))
+                await client.send_message(
+                    chat_id=user_id,
+                    text=f"🎉 <b>Purchase Approved!</b>\\n\\nYour <b>{plan['name']}</b> plan is active.\\n\\n{info}"
+                )
+            except Exception as e:
+                print(f"[ERROR] Failed to notify user {user_id}: {e}")
+            return True, f"Approved and activated {plan['name']} for {user_id}."
+
+        status = "rejected" if decision == "rejected" else "cancelled"
+        try:
+            await client.send_message(
+                chat_id=user_id,
+                text=f"❌ <b>Purchase Request {status.title()}</b>\\n\\nYour request was {status} by the bot owner. Contact the owner if you need help."
+            )
+        except Exception as e:
+            print(f"[ERROR] Failed to notify user {user_id}: {e}")
+        return True, f"Request {status} for {user_id}."
+
+
+    @app.on_message(filters.command("pendingpayments") & filters.private)
+    @owner_only
+    async def pending_payments_cmd(client: Client, message: Message):
+        items = await db.get_submitted_purchases()
+        if not items:
+            await message.reply("📭 No submitted payment requests awaiting review.")
+            return
+        lines = ["💳 <b>Pending Payment Requests</b>", ""]
+        for item in items:
+            stamp = item.get("submitted_at") or item.get("created_at")
+            when = stamp.strftime("%d/%m/%Y %H:%M UTC") if stamp else "N/A"
+            lines.append(
+                f"• User: <code>{item['user_id']}</code> | Plan: <b>{item.get('plan_name', 'N/A')}</b>\\n"
+                f"  Price: {item.get('plan_price', 'N/A')} | {when}"
+            )
+        lines.append("\\nUse /approve USER_ID or /reject USER_ID.")
+        await message.reply("\\n".join(lines))
+
+
+    @app.on_message(filters.command("approve") & filters.private)
+    @owner_only
+    async def approve_payment_cmd(client: Client, message: Message):
+        args = message.text.split()
+        if len(args) != 2 or not args[1].isdigit():
+            await message.reply("Usage: <code>/approve USER_ID</code>")
+            return
+        ok, result = await process_purchase_decision(client, int(args[1]), "approved")
+        await message.reply(("✅ " if ok else "⚠️ ") + result)
+
+
+    @app.on_message(filters.command("reject") & filters.private)
+    @owner_only
+    async def reject_payment_cmd(client: Client, message: Message):
+        args = message.text.split()
+        if len(args) != 2 or not args[1].isdigit():
+            await message.reply("Usage: <code>/reject USER_ID</code>")
+            return
+        ok, result = await process_purchase_decision(client, int(args[1]), "rejected")
+        await message.reply(("✅ " if ok else "⚠️ ") + result)
+
+
+    @app.on_message(filters.command("cancelpayment") & filters.private)
+    @owner_only
+    async def cancel_payment_cmd(client: Client, message: Message):
+        args = message.text.split()
+        if len(args) != 2 or not args[1].isdigit():
+            await message.reply("Usage: <code>/cancelpayment USER_ID</code>")
+            return
+        ok, result = await process_purchase_decision(client, int(args[1]), "cancelled")
+        await message.reply(("✅ " if ok else "⚠️ ") + result)
+
+
+    @app.on_message(filters.command("paymentstats") & filters.private)
+    @owner_only
+    async def payment_stats_cmd(client: Client, message: Message):
+        stats = await db.get_purchase_stats()
+        await message.reply(
+            "📊 <b>Payment Request Statistics</b>\\n\\n"
+            f"Total: <b>{stats.get('total', 0)}</b>\\n"
+            f"Waiting for screenshot: <b>{stats.get('pending', 0)}</b>\\n"
+            f"Awaiting review: <b>{stats.get('submitted', 0)}</b>\\n"
+            f"Approved: <b>{stats.get('approved', 0)}</b>\\n"
+            f"Rejected: <b>{stats.get('rejected', 0)}</b>\\n"
+            f"Cancelled: <b>{stats.get('cancelled', 0)}</b>"
+        )
+
+
+    @app.on_message(filters.command("setpayinfo") & filters.private)
+    @owner_only
+    async def set_payment_info_cmd(client: Client, message: Message):
+        args = message.text.split(maxsplit=1)
+        if len(args) < 2 or not args[1].strip():
+            await message.reply("Usage: <code>/setpayinfo payment instructions text</code>")
+            return
+        await db.set_payment_info(args[1].strip())
+        await message.reply("✅ Payment instructions saved.")
+
+
+    @app.on_message(filters.command("payinfo") & filters.private)
+    @owner_only
+    async def payment_info_cmd(client: Client, message: Message):
+        info = await db.get_payment_info()
+        await message.reply(info or "No payment instructions configured.")
+
+
+    @app.on_message(filters.command("deletepayinfo") & filters.private)
+    @owner_only
+    async def delete_payment_info_cmd(client: Client, message: Message):
+        await db.delete_payment_info()
+        await message.reply("✅ Payment instructions deleted.")
+
+
+    @app.on_message(filters.command("setqr") & filters.private)
+    @owner_only
+    async def set_qr_cmd(client: Client, message: Message):
+        if not message.reply_to_message or not message.reply_to_message.photo:
+            await message.reply("Reply to a QR image with <code>/setqr</code>.")
+            return
+        import os
+        from config import QR_IMAGE_PATH
+        os.makedirs(os.path.dirname(QR_IMAGE_PATH), exist_ok=True)
+        await message.reply_to_message.download(file_name=QR_IMAGE_PATH)
+        await message.reply("✅ Payment QR image saved.")
+
+
+    @app.on_message(filters.command("showqr") & filters.private)
+    @owner_only
+    async def show_qr_cmd(client: Client, message: Message):
+        import os
+        from config import QR_IMAGE_PATH
+        if not os.path.exists(QR_IMAGE_PATH):
+            await message.reply("No payment QR is configured.")
+            return
+        await message.reply_photo(QR_IMAGE_PATH, caption="Configured payment QR")
+
+
+    @app.on_message(filters.command("deleteqr") & filters.private)
+    @owner_only
+    async def delete_qr_cmd(client: Client, message: Message):
+        import os
+        from config import QR_IMAGE_PATH
+        if os.path.exists(QR_IMAGE_PATH):
+            os.remove(QR_IMAGE_PATH)
+            await message.reply("✅ Payment QR deleted.")
+        else:
+            await message.reply("No payment QR is configured.")
 
     @app.on_message(filters.command("createplan") & filters.private)
     @owner_only
@@ -205,74 +384,32 @@ def register_owner_handlers(app: Client):
         if callback_query.from_user.id != OWNER_ID:
             await callback_query.answer("Owner only!", show_alert=True)
             return
-
         await callback_query.answer()
-        parts = callback_query.data.split(":")
-        user_id = int(parts[1])
-        plan_name = parts[2]
-
-        plan = await db.get_plan_by_name(plan_name)
-        if not plan:
-            await callback_query.message.edit_text(
-                f"❌ Plan <b>{plan_name}</b> not found! It may have been deleted.\n"
-                f"Use <code>/gencode</code> manually to create a code for a different plan."
-            )
-            return
-
-        sub_id = generate_sub_id()
-        await db.create_subscription(
-            user_id=user_id,
-            plan_name=plan["name"],
-            sub_id=sub_id,
-            duration_days=plan["duration_days"],
-            max_giveaways=plan["max_giveaways"]
-        )
-
-        await callback_query.message.edit_text(
-            callback_query.message.text + "\n\n✅ <b>APPROVED</b> — Subscription activated!"
-        )
-
+        user_id = int(callback_query.data.split(":")[1])
+        ok, result = await process_purchase_decision(client, user_id, "approved")
         try:
-            from utils.helpers import format_subscription_info
-            sub_info = await db.get_subscription_info(user_id)
-            info_text = format_subscription_info(sub_info)
-            await client.send_message(
-                chat_id=user_id,
-                text=(
-                    f"🎉 <b>Purchase Approved!</b>\n\n"
-                    f"Your <b>{plan['name']}</b> plan has been activated!\n\n"
-                    f"{info_text}\n\n"
-                    f"Enjoy your subscription! 🚀"
-                )
+            await callback_query.message.edit_text(
+                callback_query.message.text + ("\\n\\n✅ <b>APPROVED</b>" if ok else f"\\n\\n⚠️ {result}")
             )
-        except Exception as e:
-            print(f"[ERROR] Failed to notify user {user_id}: {e}")
+        except Exception:
+            pass
+
 
     @app.on_callback_query(filters.regex(r"^reject_purchase:"))
     async def reject_purchase_cb(client: Client, callback_query: CallbackQuery):
         if callback_query.from_user.id != OWNER_ID:
             await callback_query.answer("Owner only!", show_alert=True)
             return
-
         await callback_query.answer()
-        parts = callback_query.data.split(":")
-        user_id = int(parts[1])
-
-        await callback_query.message.edit_text(
-            callback_query.message.text + "\n\n❌ <b>REJECTED</b>"
-        )
-
+        user_id = int(callback_query.data.split(":")[1])
+        ok, result = await process_purchase_decision(client, user_id, "rejected")
         try:
-            await client.send_message(
-                chat_id=user_id,
-                text=(
-                    "❌ <b>Purchase Request Rejected</b>\n\n"
-                    "Your purchase request has been rejected by the bot owner.\n"
-                    "If you believe this is an error, please contact the owner directly."
-                )
+            await callback_query.message.edit_text(
+                callback_query.message.text + ("\\n\\n❌ <b>REJECTED</b>" if ok else f"\\n\\n⚠️ {result}")
             )
-        except Exception as e:
-            print(f"[ERROR] Failed to notify user {user_id}: {e}")
+        except Exception:
+            pass
+
 
     @app.on_callback_query(filters.regex(r"^noop$"))
     async def noop_cb(client: Client, callback_query: CallbackQuery):
