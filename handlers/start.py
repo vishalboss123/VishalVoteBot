@@ -1,4 +1,5 @@
-from pyrogram import Client, filters
+from pyrogram import asyncio
+import Client, filters
 from pyrogram.types import Message, CallbackQuery
 import database as db
 from utils.keyboards import (
@@ -152,28 +153,23 @@ def register_join_handler(app: Client):
             last_name = full_user.last_name or ""
             username = full_user.username or ""
 
-            analysis = await analyse_user_profile(
-                first_name=first_name,
-                last_name=last_name,
-                username=username,
-                bio=user_bio,
-                user_id=user.id
-            )
+            try:
+                analysis = await asyncio.wait_for(
+                    analyse_user_profile(
+                        first_name=first_name,
+                        last_name=last_name,
+                        username=username,
+                        bio=user_bio,
+                        user_id=user.id
+                    ),
+                    timeout=3.0
+                )
+            except (asyncio.TimeoutError, Exception) as scan_error:
+                print(f"[AI_ANALYSER] Scan unavailable; fail-open after <=3s: {scan_error}")
+                analysis = {"safe": True, "reason": "", "analysed": False}
 
-            if analysis.get("analysed", True) and not analysis["safe"]:
-                if not analysis.get("analysed", True):
-                    try:
-                        await callback_query.message.edit_text(
-                            "<emoji id=5447644880824181073>⚠️</emoji> <b>Unable to process your request!</b>\n\n"
-                            "<emoji id=5399849634350768407>❌</emoji> Something went wrong while processing your request.\n"
-                            "<emoji id=5206607081334906820>🤝</emoji> Please try again in a few minutes.",
-                            reply_markup=back_to_menu_keyboard()
-                        )
-                    except Exception:
-                        pass
-                    return
-
-                censored_reason = censor_text(analysis['reason'])
+            if analysis.get("analysed", False) and not analysis.get("safe", True):
+                censored_reason = censor_text(analysis.get('reason', ''))
 
                 try:
                     await callback_query.message.edit_text(
@@ -213,17 +209,8 @@ def register_join_handler(app: Client):
                 return
 
         except Exception as e:
-            print(f"[AI_ANALYSER] Error during profile scan: {e}")
-            try:
-                await callback_query.message.edit_text(
-                    "<emoji id=5447644880824181073>⚠️</emoji> <b>Unable to process your request!</b>\n\n"
-                    "<emoji id=5399849634350768407>❌</emoji> Something went wrong while processing your request.\n"
-                    "<emoji id=5206607081334906820>🤝</emoji> Please try again in a few minutes.",
-                    reply_markup=back_to_menu_keyboard()
-                )
-            except Exception:
-                pass
-            return
+            # Profile lookup or AI errors must not block a normal giveaway join.
+            print(f"[AI_ANALYSER] Profile scan unavailable; continuing normal join: {e}")
 
         added = await db.add_participant(
             giveaway_id=giveaway_id,
