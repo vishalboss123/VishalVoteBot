@@ -13,21 +13,22 @@ def register_owner_handlers(app: Client):
     @owner_only
     async def owner_help_cmd(client: Client, message: Message):
         await message.reply(
-            "👑 <b>OWNER COMMANDS</b>\\n\\n"
-            "🔹 <code>/ownerhelp</code> — Show this owner command guide.\\n"
-            "🔹 <code>/createplan &lt;name&gt; &lt;days&gt; &lt;max_ga&gt; &lt;price&gt;</code> — Create a subscription plan.\\n"
-            "🔹 <code>/deleteplan &lt;name&gt;</code> — Delete a plan.\\n"
-            "🔹 <code>/listplans</code> — List all plans.\\n"
-            "🔹 <code>/gencode &lt;plan_name&gt;</code> — Generate a redeem code (valid for 12 hours).\\n"
-            "🔹 <code>/listcodes</code> — List unused active redeem codes.\\n"
-            "🔹 <code>/unban &lt;user_id&gt;</code> — Remove a user's ban.\\n"
-            "🔹 <code>/stats</code> — Show bot statistics.\\n"
-            "🔹 <code>/pendingpayments</code> — List submitted payment requests.\\n"
-            "🔹 <code>/approve &lt;user_id&gt;</code> / <code>/reject &lt;user_id&gt;</code> — Review a payment.\\n"
-            "🔹 <code>/cancelpayment &lt;user_id&gt;</code> — Cancel a submitted request.\\n"
-            "🔹 <code>/paymentstats</code> — Show payment request totals.\\n"
-            "🔹 <code>/setqr</code> / <code>/showqr</code> / <code>/deleteqr</code> — Manage QR image.\\n"
-            "🔹 <code>/setpayinfo &lt;text&gt;</code> / <code>/payinfo</code> / <code>/deletepayinfo</code> — Manage instructions.\\n\\n"
+            "👑 <b>OWNER COMMANDS</b>\n\n"
+            "🔹 <code>/ownerhelp</code> — Show this owner command guide.\n"
+            "🔹 <code>/createplan &lt;name&gt; &lt;days&gt; &lt;max_ga&gt; &lt;price&gt;</code> — Create a subscription plan.\n"
+            "🔹 <code>/deleteplan &lt;name&gt;</code> — Delete a plan.\n"
+            "🔹 <code>/listplans</code> — List all plans.\n"
+            "🔹 <code>/gencode &lt;plan_name&gt;</code> — Generate a redeem code (valid for 12 hours).\n"
+            "🔹 <code>/listcodes</code> — List unused active redeem codes.\n"
+            "🔹 <code>/unban &lt;user_id&gt;</code> — Remove a user's ban.\n"
+            "🔹 <code>/stats</code> — Show bot statistics.\n"
+            "🔹 <code>/pendingpayments</code> — List submitted payment requests.\n"
+            "🔹 <code>/approve &lt;user_id&gt;</code> / <code>/reject &lt;user_id&gt;</code> — Review a payment.\n"
+            "🔹 <code>/cancelpayment &lt;user_id&gt;</code> — Cancel a submitted request.\n"
+            "🔹 <code>/paymentstats</code> — Show payment request totals.\n"
+            "🔹 <code>/setqr</code> / <code>/showqr</code> / <code>/deleteqr</code> — Manage QR image.\n"
+            "🔹 <code>/setupi</code> / <code>/showupi</code> / <code>/deleteupi</code> — Manage guardian-authorised UPI display.\n"
+            "🔹 <code>/setpayinfo &lt;text&gt;</code> / <code>/payinfo</code> / <code>/deletepayinfo</code> — Manage instructions.\n\n"
             "🔒 <b>Security:</b> These owner commands are restricted by the OWNER_ID check."
         )
 
@@ -61,7 +62,7 @@ def register_owner_handlers(app: Client):
                 info = format_subscription_info(await db.get_subscription_info(user_id))
                 await client.send_message(
                     chat_id=user_id,
-                    text=f"🎉 <b>Purchase Approved!</b>\\n\\nYour <b>{plan['name']}</b> plan is active.\\n\\n{info}"
+                    text=f"🎉 <b>Purchase Approved!</b>\n\nYour <b>{plan['name']}</b> plan is active.\n\n{info}"
                 )
             except Exception as e:
                 print(f"[ERROR] Failed to notify user {user_id}: {e}")
@@ -71,7 +72,7 @@ def register_owner_handlers(app: Client):
         try:
             await client.send_message(
                 chat_id=user_id,
-                text=f"❌ <b>Purchase Request {status.title()}</b>\\n\\nYour request was {status} by the bot owner. Contact the owner if you need help."
+                text=f"❌ <b>Purchase Request {status.title()}</b>\n\nYour request was {status} by the bot owner. Contact the owner if you need help."
             )
         except Exception as e:
             print(f"[ERROR] Failed to notify user {user_id}: {e}")
@@ -90,11 +91,11 @@ def register_owner_handlers(app: Client):
             stamp = item.get("submitted_at") or item.get("created_at")
             when = stamp.strftime("%d/%m/%Y %H:%M UTC") if stamp else "N/A"
             lines.append(
-                f"• User: <code>{item['user_id']}</code> | Plan: <b>{item.get('plan_name', 'N/A')}</b>\\n"
+                f"• User: <code>{item['user_id']}</code> | Plan: <b>{item.get('plan_name', 'N/A')}</b>\n"
                 f"  Price: {item.get('plan_price', 'N/A')} | {when}"
             )
-        lines.append("\\nUse /approve USER_ID or /reject USER_ID.")
-        await message.reply("\\n".join(lines))
+        lines.append("\nUse /approve USER_ID or /reject USER_ID.")
+        await message.reply("\n".join(lines))
 
 
     @app.on_message(filters.command("approve") & filters.private)
@@ -135,14 +136,39 @@ def register_owner_handlers(app: Client):
     async def payment_stats_cmd(client: Client, message: Message):
         stats = await db.get_purchase_stats()
         await message.reply(
-            "📊 <b>Payment Request Statistics</b>\\n\\n"
-            f"Total: <b>{stats.get('total', 0)}</b>\\n"
-            f"Waiting for screenshot: <b>{stats.get('pending', 0)}</b>\\n"
-            f"Awaiting review: <b>{stats.get('submitted', 0)}</b>\\n"
-            f"Approved: <b>{stats.get('approved', 0)}</b>\\n"
-            f"Rejected: <b>{stats.get('rejected', 0)}</b>\\n"
+            "📊 <b>Payment Request Statistics</b>\n\n"
+            f"Total: <b>{stats.get('total', 0)}</b>\n"
+            f"Waiting for screenshot: <b>{stats.get('pending', 0)}</b>\n"
+            f"Awaiting review: <b>{stats.get('submitted', 0)}</b>\n"
+            f"Approved: <b>{stats.get('approved', 0)}</b>\n"
+            f"Rejected: <b>{stats.get('rejected', 0)}</b>\n"
             f"Cancelled: <b>{stats.get('cancelled', 0)}</b>"
         )
+
+
+    @app.on_message(filters.command("setupi") & filters.private)
+    @owner_only
+    async def set_upi_cmd(client: Client, message: Message):
+        args = message.text.split(maxsplit=1)
+        if len(args) < 2 or not args[1].strip():
+            await message.reply("Usage: <code>/setupi authorised_UPI_ID</code>")
+            return
+        await db.set_upi_id(args[1].strip())
+        await message.reply("✅ Guardian-authorised payment UPI detail saved.")
+
+
+    @app.on_message(filters.command("showupi") & filters.private)
+    @owner_only
+    async def show_upi_cmd(client: Client, message: Message):
+        upi = await db.get_upi_id()
+        await message.reply(f"Configured payment UPI: <code>{upi}</code>" if upi else "No payment UPI configured.")
+
+
+    @app.on_message(filters.command("deleteupi") & filters.private)
+    @owner_only
+    async def delete_upi_cmd(client: Client, message: Message):
+        await db.delete_upi_id()
+        await message.reply("✅ Payment UPI detail deleted.")
 
 
     @app.on_message(filters.command("setpayinfo") & filters.private)
@@ -389,7 +415,7 @@ def register_owner_handlers(app: Client):
         ok, result = await process_purchase_decision(client, user_id, "approved")
         try:
             await callback_query.message.edit_text(
-                callback_query.message.text + ("\\n\\n✅ <b>APPROVED</b>" if ok else f"\\n\\n⚠️ {result}")
+                callback_query.message.text + ("\n\n✅ <b>APPROVED</b>" if ok else f"\n\n⚠️ {result}")
             )
         except Exception:
             pass
@@ -405,7 +431,7 @@ def register_owner_handlers(app: Client):
         ok, result = await process_purchase_decision(client, user_id, "rejected")
         try:
             await callback_query.message.edit_text(
-                callback_query.message.text + ("\\n\\n❌ <b>REJECTED</b>" if ok else f"\\n\\n⚠️ {result}")
+                callback_query.message.text + ("\n\n❌ <b>REJECTED</b>" if ok else f"\n\n⚠️ {result}")
             )
         except Exception:
             pass
