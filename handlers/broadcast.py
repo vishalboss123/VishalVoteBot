@@ -128,19 +128,42 @@ def register_broadcast_handlers(app: Client):
             "Uske baad buttons add kar sakte ho.\n\nCancel: <code>/bccancel</code>"
         )
 
-    @app.on_message(filters.private & filters.user(int(OWNER_ID)), group=10)
+    # Keep this handler broad at registration time and authorize dynamically.
+    # This avoids a stale/invalid OWNER_ID filter silently preventing capture.
+    @app.on_message(filters.private, group=10)
     async def capture_broadcast_content(client: Client, message: Message):
-        if message.text and message.text.startswith("/"):
+        sender = getattr(message, "from_user", None)
+        try:
+            owner_id = int(OWNER_ID)
+        except (TypeError, ValueError):
+            owner_id = 0
+        if not owner_id or not sender or getattr(sender, "id", None) != owner_id:
             return
-        draft = await db.get_broadcast_draft(OWNER_ID)
+
+        text_content = getattr(message, "text", None)
+        if text_content and text_content.lstrip().startswith("/"):
+            return
+        draft = await db.get_broadcast_draft(owner_id)
         if not draft or draft.get("status") != "awaiting_content":
             return
-        if not (message.text or message.media):
+
+        media = getattr(message, "media", None)
+        has_supported_media = any(
+            getattr(message, field, None) is not None
+            for field in ("photo", "document", "video", "animation", "audio", "voice", "video_note", "sticker")
+        )
+        if not (text_content or getattr(message, "caption", None) or media or has_supported_media):
             await message.reply("❌ Text ya supported media message bhejo.")
             return
-        await db.save_broadcast_draft(OWNER_ID, {
-            **draft, "source_chat_id": message.chat.id,
-            "source_message_id": message.id, "status": "draft"
+
+        chat = getattr(message, "chat", None)
+        message_id = getattr(message, "id", None) or getattr(message, "message_id", None)
+        if chat is None or message_id is None:
+            await message.reply("❌ Message details read nahi ho paaye. Dobara content bhejo.")
+            return
+        await db.save_broadcast_draft(owner_id, {
+            **draft, "source_chat_id": chat.id,
+            "source_message_id": message_id, "status": "draft"
         })
         await message.reply(
             "✅ <b>Broadcast content saved.</b>\n\n"
