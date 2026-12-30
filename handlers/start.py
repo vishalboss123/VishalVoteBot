@@ -144,7 +144,7 @@ def register_join_handler(app: Client):
                 user_id=user.id
             )
 
-            if not analysis["safe"]:
+            if analysis.get("analysed", True) and not analysis["safe"]:
                 if not analysis.get("analysed", True):
                     try:
                         await callback_query.message.edit_text(
