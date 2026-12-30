@@ -675,9 +675,12 @@ async def delete_payment_qr_file_id():
 
 
 async def save_broadcast_draft(owner_id: int, draft: dict):
+    # MongoDB _id is immutable; never include it in an update's $set document.
+    clean_draft = dict(draft)
+    clean_draft.pop("_id", None)
     await broadcast_drafts_col.update_one(
         {"owner_id": safe_int(owner_id)},
-        {"$set": {**draft, "owner_id": safe_int(owner_id), "updated_at": datetime.datetime.utcnow()}},
+        {"$set": {**clean_draft, "owner_id": safe_int(owner_id), "updated_at": datetime.datetime.utcnow()}},
         upsert=True
     )
 
