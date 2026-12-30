@@ -4,7 +4,7 @@ from pyrogram import Client, filters
 from pyrogram.types import ChatMemberUpdated, Message, CallbackQuery
 from pyrogram.enums import ChatMemberStatus, ChatType, ParseMode
 
-from config import API_ID, API_HASH, BOT_TOKEN
+from config import API_ID, API_HASH, BOT_TOKEN, OWNER_ID
 import database as db
 from utils.keyboards import vote_button_keyboard
 
@@ -19,13 +19,13 @@ app = Client(
 
 @app.on_message(filters.private, group=-999)
 async def global_ban_check_message(client: Client, message: Message):
-    if message.from_user and await db.is_user_banned(message.from_user.id):
+    if message.from_user and message.from_user.id != int(OWNER_ID) and await db.is_user_banned(message.from_user.id):
         message.stop_propagation()
 
 
 @app.on_callback_query(group=-999)
 async def global_ban_check_callback(client: Client, callback_query: CallbackQuery):
-    if callback_query.from_user and await db.is_user_banned(callback_query.from_user.id):
+    if callback_query.from_user and callback_query.from_user.id != int(OWNER_ID) and await db.is_user_banned(callback_query.from_user.id):
         callback_query.stop_propagation()
 
 
