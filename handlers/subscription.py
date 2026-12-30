@@ -164,7 +164,11 @@ def register_subscription_handlers(app: Client):
             "plan_max_giveaways": plan["max_giveaways"]
         }
 
-        await db.create_purchase_request(user.id, plan["name"], plan["price_label"])
+        await db.create_purchase_request(
+            user.id, plan["name"], plan["price_label"],
+            plan_id=plan["_id"], duration_days=plan["duration_days"],
+            max_giveaways=plan["max_giveaways"]
+        )
 
         await callback_query.message.delete()
         await client.send_photo(
@@ -190,19 +194,18 @@ def register_subscription_handlers(app: Client):
         if await db.is_user_banned(user.id):
             return
 
-        if user.id not in pending_payments:
-            return
-
-        pending = pending_payments[user.id]
-
         db_pending = await db.get_pending_purchase(user.id)
         if not db_pending:
-            del pending_payments[user.id]
             return
 
-        await db.complete_purchase_request(user.id)
-
-        del pending_payments[user.id]
+        pending = {
+            "plan_name": db_pending.get("plan_name", "Unknown"),
+            "plan_price": db_pending.get("plan_price", "N/A"),
+            "plan_duration": db_pending.get("duration_days") or 0
+        }
+        if not await db.mark_purchase_submitted(user.id):
+            return
+        pending_payments.pop(user.id, None)
 
         try:
             from utils.keyboards import purchase_approve_reject_keyboard
@@ -232,19 +235,22 @@ def register_subscription_handlers(app: Client):
             reply_markup=back_to_menu_keyboard()
         )
 
-    @app.on_message(filters.private & ~filters.photo & ~filters.command(["start", "redeem", "help",
-                     "createplan", "deleteplan", "listplans", "gencode", "listcodes", "stats", "unban"]))
+    @app.on_message(filters.private & ~filters.photo & ~filters.command(["start", "redeem", "help", "ownerhelp",
+                     "createplan", "deleteplan", "listplans", "gencode", "listcodes", "stats", "unban",
+                     "pendingpayments", "approve", "reject", "cancelpayment", "paymentstats",
+                     "setpayinfo", "payinfo", "deletepayinfo", "setqr", "showqr", "deleteqr"]))
     async def handle_non_photo_during_payment(client: Client, message: Message):
         user = message.from_user
 
         if await db.is_user_banned(user.id):
             return
 
-        if user.id not in pending_payments:
+        db_pending = await db.get_pending_purchase(user.id)
+        if not db_pending:
             return
 
-        plan_name = pending_payments[user.id]["plan_name"]
-        del pending_payments[user.id]
+        plan_name = db_pending.get("plan_name", "selected")
+        pending_payments.pop(user.id, None)
         await db.cancel_purchase_request(user.id)
 
         await message.reply(
