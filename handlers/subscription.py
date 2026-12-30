@@ -171,6 +171,8 @@ def register_subscription_handlers(app: Client):
         )
 
         await callback_query.message.delete()
+        payment_info = await db.get_payment_info()
+        payment_upi = await db.get_upi_id()
         await client.send_photo(
             chat_id=user.id,
             photo=QR_IMAGE_PATH,
@@ -181,6 +183,8 @@ def register_subscription_handlers(app: Client):
                 f"<emoji id=5217822164362739968>🤝</emoji> <b>Duration:</b> {plan['duration_days']} days\n\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
                 f"<emoji id=5976544629875543840>📱</emoji> Scan the QR code above and pay <b>{plan['price_label']}</b>\n\n"
+                (f"<b>UPI:</b> <code>{payment_upi}</code>\n\n" if payment_upi else "") +
+                (f"<b>Payment instructions:</b> {payment_info}\n\n" if payment_info else "") +
                 f"After payment, <b>send the payment screenshot</b> here as a photo.\n\n"
                 f"<emoji id=5447644880824181073>⚠️</emoji> <b>Important:</b> Only send a photo/screenshot. "
                 f"Sending any other type of message will cancel your purchase request."
@@ -238,7 +242,7 @@ def register_subscription_handlers(app: Client):
     @app.on_message(filters.private & ~filters.photo & ~filters.command(["start", "redeem", "help", "ownerhelp",
                      "createplan", "deleteplan", "listplans", "gencode", "listcodes", "stats", "unban",
                      "pendingpayments", "approve", "reject", "cancelpayment", "paymentstats",
-                     "setpayinfo", "payinfo", "deletepayinfo", "setqr", "showqr", "deleteqr"]))
+                     "setpayinfo", "payinfo", "deletepayinfo", "setupi", "showupi", "deleteupi", "setqr", "showqr", "deleteqr"]))
     async def handle_non_photo_during_payment(client: Client, message: Message):
         user = message.from_user
 
