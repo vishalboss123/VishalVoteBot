@@ -12,6 +12,7 @@ from utils.decorators import owner_only
 
 
 _SEND_LOCK = asyncio.Lock()
+_CANCEL_EVENT = asyncio.Event()
 _STYLES = {
     "blue": ButtonStyle.PRIMARY, "primary": ButtonStyle.PRIMARY,
     "green": ButtonStyle.SUCCESS, "success": ButtonStyle.SUCCESS,
@@ -43,13 +44,18 @@ async def _send_broadcast(client, owner_id, draft, status_message):
         await status_message.edit_text("⚠️ A broadcast is already running. Please wait.")
         return
     async with _SEND_LOCK:
+        _CANCEL_EVENT.clear()
         await db.save_broadcast_draft(owner_id, {**draft, "status": "sending"})
         users = await db.get_broadcast_user_ids()
         total = len(users)
         sent = failed = skipped = 0
         keyboard = _keyboard(draft.get("buttons", []))
         await status_message.edit_text(f"📣 <b>Broadcast started</b>\n\nTotal registered users: <b>{total}</b>")
+        cancelled = False
         for user_id in users:
+            if _CANCEL_EVENT.is_set():
+                cancelled = True
+                break
             if user_id == owner_id or await db.is_user_banned(user_id):
                 skipped += 1
                 continue
@@ -80,7 +86,8 @@ async def _send_broadcast(client, owner_id, draft, status_message):
             f"👥 Total users: <b>{total}</b>\n"
             f"✅ Sent: <b>{sent}</b>\n"
             f"❌ Failed: <b>{failed}</b>\n"
-            f"⏭ Skipped (owner/banned): <b>{skipped}</b>"
+            f"⏭ Skipped (owner/banned): <b>{skipped}</b>\n"
+            + ("🛑 Broadcast was cancelled by owner." if cancelled else "🏁 All recipients processed.")
         )
 
 
@@ -149,8 +156,8 @@ def register_broadcast_handlers(app: Client):
         if not label or len(label) > 64 or not _valid_url(url):
             await message.reply("❌ Button text max 64 characters aur URL valid http/https hona chahiye.")
             return
-        if color not in _STYLES or row < 1 or row > 100:
-            await message.reply("❌ Colour blue/green/red aur row 1-100 ke beech rakho.")
+        if color not in _STYLES or row < 1 or row > 100 or (emoji_id and not emoji_id.isdigit()):
+            await message.reply("❌ Colour blue/green/red, row 1-100 aur numeric emoji ID use karo.")
             return
         if len(buttons) >= _MAX_BUTTONS:
             await message.reply("❌ Telegram button limit reached (100).")
@@ -247,5 +254,10 @@ def register_broadcast_handlers(app: Client):
     @app.on_message(filters.command("bccancel") & filters.private)
     @owner_only
     async def bc_cancel(client: Client, message: Message):
+        draft = await db.get_broadcast_draft(OWNER_ID)
+        if draft and draft.get("status") == "sending":
+            _CANCEL_EVENT.set()
+            await message.reply("🛑 Cancellation requested. Current send will stop safely.")
+            return
         await db.delete_broadcast_draft(OWNER_ID)
         await message.reply("✅ Broadcast draft cancelled.")
