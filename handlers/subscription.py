@@ -147,7 +147,8 @@ def register_subscription_handlers(app: Client):
         if user.id in pending_payments:
             del pending_payments[user.id]
 
-        if not os.path.exists(QR_IMAGE_PATH):
+        payment_qr_file_id = await db.get_payment_qr_file_id()
+        if not payment_qr_file_id and not os.path.exists(QR_IMAGE_PATH):
             await callback_query.message.edit_text(
                 "❌ <b>Payment QR not configured!</b>\n\n"
                 "The payment QR code has not been set up yet.\n"
@@ -175,7 +176,7 @@ def register_subscription_handlers(app: Client):
         payment_upi = await db.get_upi_id()
         await client.send_photo(
             chat_id=user.id,
-            photo=QR_IMAGE_PATH,
+            photo=payment_qr_file_id or QR_IMAGE_PATH,
             caption=(
                 f"<emoji id=6296218646284863141>💳</emoji> <b>Payment Required</b>\n\n"
                 f"<emoji id=5251203410396458957>⚠️</emoji> <b>Plan:</b> {plan['name']}\n"
