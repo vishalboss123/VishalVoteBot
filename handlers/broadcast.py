@@ -46,11 +46,11 @@ async def _send_broadcast(client, owner_id, draft, status_message):
 
     async with _SEND_LOCK:
         _CANCEL_EVENT.clear()
-        await db.save_broadcast_draft(owner_id, {**draft, "status": "sending"})
         sent = failed = skipped = 0
         total = 0
         cancelled = False
         try:
+            await db.save_broadcast_draft(owner_id, {**draft, "status": "sending"})
             users = await db.get_broadcast_user_ids()
             total = len(users)
             keyboard = _keyboard(draft.get("buttons", []))
@@ -128,7 +128,7 @@ def register_broadcast_handlers(app: Client):
             "Uske baad buttons add kar sakte ho.\n\nCancel: <code>/bccancel</code>"
         )
 
-    @app.on_message(filters.private & filters.user(OWNER_ID), group=10)
+    @app.on_message(filters.private & filters.user(int(OWNER_ID)), group=10)
     async def capture_broadcast_content(client: Client, message: Message):
         if message.text and message.text.startswith("/"):
             return
