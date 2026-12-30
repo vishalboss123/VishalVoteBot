@@ -34,6 +34,22 @@ def register_start_handlers(app: Client):
             reply_markup=main_menu_keyboard()
         )
 
+    @app.on_message(filters.command("help") & filters.private)
+    async def help_command(client: Client, message: Message):
+        user = message.from_user
+        if await db.is_user_banned(user.id):
+            return
+        await message.reply(
+            "📖 <b>USER HELP</b>\\n\\n"
+            "🔹 <code>/start</code> — Open the bot menu or join a giveaway using its invite link.\\n"
+            "🔹 <code>/redeem &lt;code&gt;</code> — Activate a subscription using a valid redeem code.\\n\\n"
+            "<b>Menu features:</b>\\n"
+            "• <b>Create Giveaway</b> — Start a giveaway in a channel you own where the bot is an admin.\\n"
+            "• <b>Manage Giveaways</b> — View and manage your giveaways, participants and leaderboard.\\n"
+            "• <b>Manage Subscription</b> — View your plan, browse plans and submit a purchase request.\\n\\n"
+            "Need help? Contact the bot owner."
+        )
+
     @app.on_callback_query(filters.regex(r"^main_menu$"))
     async def main_menu_callback(client: Client, callback_query: CallbackQuery):
         if await db.is_user_banned(callback_query.from_user.id):
