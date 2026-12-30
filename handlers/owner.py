@@ -28,7 +28,8 @@ def register_owner_handlers(app: Client):
             "🔹 <code>/paymentstats</code> — Show payment request totals.\n"
             "🔹 <code>/setqr</code> / <code>/showqr</code> / <code>/deleteqr</code> — Manage QR image.\n"
             "🔹 <code>/setupi</code> / <code>/showupi</code> / <code>/deleteupi</code> — Manage guardian-authorised UPI display.\n"
-            "🔹 <code>/setpayinfo &lt;text&gt;</code> / <code>/payinfo</code> / <code>/deletepayinfo</code> — Manage instructions.\n\n"
+            "🔹 <code>/setpayinfo &lt;text&gt;</code> / <code>/payinfo</code> / <code>/deletepayinfo</code> — Manage instructions.\n"
+            "📣 <b>Broadcast:</b> <code>/broadcast</code> start; <code>/bcaddbutton</code> add styled URL button; <code>/bclist</code> list; <code>/bcremove N</code> remove; <code>/bcpreview</code> preview; <code>/bcsend</code> confirm/send; <code>/bccancel</code> cancel.\n\n"
             "🔒 <b>Security:</b> These owner commands are restricted by the OWNER_ID check."
         )
 
