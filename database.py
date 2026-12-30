@@ -15,6 +15,7 @@ vote_log_col = _db["vote_log"]
 bot_channels_col = _db["bot_channels"]
 banned_users_col = _db["banned_users"]
 purchase_requests_col = _db["purchase_requests"]
+broadcast_drafts_col = _db["broadcast_drafts"]
 
 
 async def init_db():
@@ -41,6 +42,7 @@ async def init_db():
     await bot_channels_col.create_index("channel_id", unique=True)
 
     await banned_users_col.create_index("user_id", unique=True)
+    await broadcast_drafts_col.create_index("owner_id", unique=True)
 
 
 def safe_int(value) -> int:
@@ -669,3 +671,26 @@ async def get_payment_qr_file_id():
 
 async def delete_payment_qr_file_id():
     await _db["bot_settings"].delete_one({"_id": "payment_qr"})
+
+
+
+async def save_broadcast_draft(owner_id: int, draft: dict):
+    await broadcast_drafts_col.update_one(
+        {"owner_id": safe_int(owner_id)},
+        {"$set": {**draft, "owner_id": safe_int(owner_id), "updated_at": datetime.datetime.utcnow()}},
+        upsert=True
+    )
+
+
+async def get_broadcast_draft(owner_id: int):
+    return await broadcast_drafts_col.find_one({"owner_id": safe_int(owner_id)})
+
+
+async def delete_broadcast_draft(owner_id: int):
+    await broadcast_drafts_col.delete_one({"owner_id": safe_int(owner_id)})
+
+
+async def get_broadcast_user_ids():
+    cursor = users_col.find({}, {"user_id": 1, "_id": 0})
+    rows = await cursor.to_list(length=None)
+    return [safe_int(row.get("user_id")) for row in rows if row.get("user_id")]
