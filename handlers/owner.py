@@ -200,16 +200,26 @@ def register_owner_handlers(app: Client):
     @app.on_message(filters.command("setqr") & filters.private)
     @owner_only
     async def set_qr_cmd(client: Client, message: Message):
-        replied = message.reply_to_message
-        if not replied:
-            await message.reply("Reply to a QR photo with <code>/setqr</code>.")
+        replied = getattr(message, "reply_to_message", None)
+        if replied is None:
+            await message.reply("Reply directly to a QR photo/image and send <code>/setqr</code>.")
             return
 
+        # Kurigram/Pyrogram-compatible defensive extraction. A QR may arrive
+        # as a Telegram photo or as an image document.
         file_id = None
-        if replied.photo:
-            file_id = replied.photo.file_id
-        elif replied.document and (replied.document.mime_type or "").startswith("image/"):
-            file_id = replied.document.file_id
+        photo = getattr(replied, "photo", None)
+        document = getattr(replied, "document", None)
+        if photo:
+            file_id = getattr(photo, "file_id", None)
+        elif document:
+            mime_type = (getattr(document, "mime_type", None) or "").lower()
+            if mime_type.startswith("image/"):
+                file_id = getattr(document, "file_id", None)
+
+        if not file_id:
+            media = getattr(replied, "media", None)
+            print(f"[QR] Replied message has no supported image file_id (media={media!r})")
 
         if not file_id:
             await message.reply("❌ Reply to an image/photo file (not a text message) with <code>/setqr</code>.")
