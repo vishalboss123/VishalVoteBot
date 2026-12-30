@@ -183,7 +183,7 @@ def register_subscription_handlers(app: Client):
                 f"<emoji id=5231005931550030290>💰</emoji> <b>Amount:</b> {plan['price_label']}\n"
                 f"<emoji id=5217822164362739968>🤝</emoji> <b>Duration:</b> {plan['duration_days']} days\n\n"
                 f"━━━━━━━━━━━━━━━━━━━━━━\n\n"
-                f"<emoji id=5976544629875543840>📱</emoji> Scan the QR code above and pay <b>{plan['price_label']}</b>\n\n"
+                f"<emoji id=5976544629875543840>📱</emoji> Scan the QR code above and pay <b>{plan['price_label']}</b>\n\n" +
                 (f"<b>UPI:</b> <code>{payment_upi}</code>\n\n" if payment_upi else "") +
                 (f"<b>Payment instructions:</b> {payment_info}\n\n" if payment_info else "") +
                 f"After payment, <b>send the payment screenshot</b> here as a photo.\n\n"
