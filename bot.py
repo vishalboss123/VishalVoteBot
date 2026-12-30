@@ -111,6 +111,7 @@ from handlers.giveaway import register_giveaway_handlers
 from handlers.subscription import register_subscription_handlers
 from handlers.voting import register_voting_handlers
 from handlers.owner import register_owner_handlers
+from handlers.broadcast import register_broadcast_handlers
 
 register_start_handlers(app)
 register_join_handler(app)
@@ -118,6 +119,7 @@ register_giveaway_handlers(app)
 register_subscription_handlers(app)
 register_voting_handlers(app)
 register_owner_handlers(app)
+register_broadcast_handlers(app)
 
 _bg_started = False
 
