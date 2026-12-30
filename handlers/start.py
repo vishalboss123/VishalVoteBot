@@ -1,5 +1,5 @@
-from pyrogram import asyncio
-import Client, filters
+import asyncio
+from pyrogram import Client, filters
 from pyrogram.types import Message, CallbackQuery
 import database as db
 from utils.keyboards import (
