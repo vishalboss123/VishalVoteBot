@@ -200,12 +200,27 @@ def register_owner_handlers(app: Client):
     @app.on_message(filters.command("setqr") & filters.private)
     @owner_only
     async def set_qr_cmd(client: Client, message: Message):
-        if not message.reply_to_message or not message.reply_to_message.photo:
-            await message.reply("Reply to a QR image with <code>/setqr</code>.")
+        replied = message.reply_to_message
+        if not replied:
+            await message.reply("Reply to a QR photo with <code>/setqr</code>.")
             return
-        await db.set_payment_qr_file_id(message.reply_to_message.photo.file_id)
-        await message.reply("✅ Payment QR saved to database storage.")
 
+        file_id = None
+        if replied.photo:
+            file_id = replied.photo.file_id
+        elif replied.document and (replied.document.mime_type or "").startswith("image/"):
+            file_id = replied.document.file_id
+
+        if not file_id:
+            await message.reply("❌ Reply to an image/photo file (not a text message) with <code>/setqr</code>.")
+            return
+
+        try:
+            await db.set_payment_qr_file_id(file_id)
+            await message.reply("✅ Payment QR saved successfully. Use /showqr to verify it.")
+        except Exception as e:
+            print(f"[QR] Failed to save payment QR: {e}")
+            await message.reply("❌ QR save failed. Please try again.")
 
     @app.on_message(filters.command("showqr") & filters.private)
     @owner_only
