@@ -260,7 +260,7 @@ def register_broadcast_handlers(app: Client):
 
     @app.on_callback_query(filters.regex(r"^broadcast_(confirm|cancel)$"))
     async def bc_confirm_callback(client: Client, query: CallbackQuery):
-        if query.from_user.id != OWNER_ID:
+        if query.from_user.id != int(OWNER_ID):
             await query.answer("Owner only!", show_alert=True)
             return
         await query.answer()
