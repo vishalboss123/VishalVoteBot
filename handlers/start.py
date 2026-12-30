@@ -225,12 +225,21 @@ def register_join_handler(app: Client):
                 pass
             return
 
-        await db.add_participant(
+        added = await db.add_participant(
             giveaway_id=giveaway_id,
             user_id=user.id,
             username=user.username,
             first_name=user.first_name
         )
+        if not added:
+            try:
+                await callback_query.message.edit_text(
+                    "<emoji id=5249448542593883237>✅</emoji> <b>Already Registered!</b>\\n\\nYou have already joined this giveaway.",
+                    reply_markup=back_to_menu_keyboard()
+                )
+            except Exception:
+                pass
+            return
 
         channel_id = giveaway["channel_id"]
         display_name = user.first_name or user.username or "User"
