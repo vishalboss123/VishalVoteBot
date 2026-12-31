@@ -200,37 +200,53 @@ def register_owner_handlers(app: Client):
     @app.on_message(filters.command("setqr") & filters.private)
     @owner_only
     async def set_qr_cmd(client: Client, message: Message):
-        replied = getattr(message, "reply_to_message", None)
-        if replied is None:
-            await message.reply("Reply directly to a QR photo/image and send <code>/setqr</code>.")
-            return
-
-        # Kurigram/Pyrogram-compatible defensive extraction. A QR may arrive
-        # as a Telegram photo or as an image document.
-        file_id = None
-        photo = getattr(replied, "photo", None)
-        document = getattr(replied, "document", None)
-        if photo:
-            file_id = getattr(photo, "file_id", None)
-        elif document:
-            mime_type = (getattr(document, "mime_type", None) or "").lower()
-            if mime_type.startswith("image/"):
-                file_id = getattr(document, "file_id", None)
-
-        if not file_id:
-            media = getattr(replied, "media", None)
-            print(f"[QR] Replied message has no supported image file_id (media={media!r})")
-
-        if not file_id:
-            await message.reply("❌ Reply to an image/photo file (not a text message) with <code>/setqr</code>.")
-            return
-
+        print(f"[QR] /setqr received from owner_id={getattr(getattr(message, 'from_user', None), 'id', None)}")
         try:
+            replied = getattr(message, "reply_to_message", None)
+            if replied is None:
+                await message.reply("⚠️ Pehle QR image/photo par reply karo, phir /setqr bhejo.")
+                return
+
+            # Telegram photos and image documents expose file_id differently
+            # from non-image documents. Never store an unsupported file.
+            photo = getattr(replied, "photo", None)
+            document = getattr(replied, "document", None)
+            file_id = getattr(photo, "file_id", None) if photo else None
+            media_kind = "photo" if file_id else "none"
+
+            if not file_id and document:
+                mime_type = (getattr(document, "mime_type", None) or "").lower()
+                if mime_type.startswith("image/"):
+                    file_id = getattr(document, "file_id", None)
+                    media_kind = "image_document"
+
+            if not file_id:
+                print(
+                    "[QR] Unsupported reply: "
+                    f"photo={bool(photo)} document={bool(document)} "
+                    f"media={getattr(replied, 'media', None)!r}"
+                )
+                await message.reply("❌ Reply ki hui message mein valid photo/image nahi mili. Telegram photo ya image file bhejo.")
+                return
+
             await db.set_payment_qr_file_id(file_id)
-            await message.reply("✅ Payment QR saved successfully. Use /showqr to verify it.")
-        except Exception as e:
-            print(f"[QR] Failed to save payment QR: {e}")
-            await message.reply("❌ QR save failed. Please try again.")
+            saved_file_id = await db.get_payment_qr_file_id()
+            if saved_file_id != file_id:
+                raise RuntimeError("QR file_id verification failed after database save")
+
+            print(f"[QR] Saved and verified QR ({media_kind}).")
+            await message.reply("✅ QR image database mein save aur verify ho gayi. /showqr se check karo.")
+        except Exception as exc:
+            print(f"[QR_ERROR] {type(exc).__name__}: {exc}")
+            import traceback
+            traceback.print_exc()
+            try:
+                await message.reply(
+                    "❌ <b>/setqr failed.</b> QR save nahi ho paya. "
+                    "Heroku logs mein <code>[QR_ERROR]</code> check karo."
+                )
+            except Exception as reply_exc:
+                print(f"[QR_ERROR] Could not send error reply: {reply_exc}")
 
     @app.on_message(filters.command("showqr") & filters.private)
     @owner_only
