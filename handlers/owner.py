@@ -200,53 +200,65 @@ def register_owner_handlers(app: Client):
     @app.on_message(filters.command("setqr") & filters.private)
     @owner_only
     async def set_qr_cmd(client: Client, message: Message):
-        print(f"[QR] /setqr received from owner_id={getattr(getattr(message, 'from_user', None), 'id', None)}")
+        owner = getattr(getattr(message, "from_user", None), "id", None)
+        print(f"[QR] STEP 1 handler entered owner_id={owner} message_id={getattr(message, 'id', None)}")
         try:
             replied = getattr(message, "reply_to_message", None)
+            print(f"[QR] STEP 2 reply lookup complete has_reply={replied is not None}")
             if replied is None:
-                await message.reply("⚠️ Pehle QR image/photo par reply karo, phir /setqr bhejo.")
+                await asyncio.wait_for(
+                    message.reply("⚠️ QR image/photo par direct reply karke /setqr bhejo."),
+                    timeout=12
+                )
+                print("[QR] STOP no replied message; instruction sent")
                 return
 
-            # Telegram photos and image documents expose file_id differently
-            # from non-image documents. Never store an unsupported file.
             photo = getattr(replied, "photo", None)
             document = getattr(replied, "document", None)
             file_id = getattr(photo, "file_id", None) if photo else None
             media_kind = "photo" if file_id else "none"
-
             if not file_id and document:
                 mime_type = (getattr(document, "mime_type", None) or "").lower()
                 if mime_type.startswith("image/"):
                     file_id = getattr(document, "file_id", None)
                     media_kind = "image_document"
 
+            print(f"[QR] STEP 3 media checked kind={media_kind} has_file_id={bool(file_id)}")
             if not file_id:
-                print(
-                    "[QR] Unsupported reply: "
-                    f"photo={bool(photo)} document={bool(document)} "
-                    f"media={getattr(replied, 'media', None)!r}"
+                await asyncio.wait_for(
+                    message.reply("❌ Reply wali message mein valid photo/image nahi mili. Photo ya image file par direct reply karo."),
+                    timeout=12
                 )
-                await message.reply("❌ Reply ki hui message mein valid photo/image nahi mili. Telegram photo ya image file bhejo.")
+                print("[QR] STOP unsupported reply; instruction sent")
                 return
 
-            await db.set_payment_qr_file_id(file_id)
-            saved_file_id = await db.get_payment_qr_file_id()
+            print("[QR] STEP 4 saving file_id to MongoDB")
+            await asyncio.wait_for(db.set_payment_qr_file_id(file_id), timeout=15)
+            print("[QR] STEP 5 reading saved file_id from MongoDB")
+            saved_file_id = await asyncio.wait_for(db.get_payment_qr_file_id(), timeout=15)
             if saved_file_id != file_id:
                 raise RuntimeError("QR file_id verification failed after database save")
+            print(f"[QR] STEP 6 saved and verified ({media_kind})")
 
-            print(f"[QR] Saved and verified QR ({media_kind}).")
-            await message.reply("✅ QR image database mein save aur verify ho gayi. /showqr se check karo.")
+            await asyncio.wait_for(
+                message.reply("✅ QR image database mein save aur verify ho gayi. /showqr se check karo."),
+                timeout=12
+            )
+            print("[QR] STEP 7 success reply sent")
         except Exception as exc:
             print(f"[QR_ERROR] {type(exc).__name__}: {exc}")
             import traceback
             traceback.print_exc()
             try:
-                await message.reply(
-                    "❌ <b>/setqr failed.</b> QR save nahi ho paya. "
-                    "Heroku logs mein <code>[QR_ERROR]</code> check karo."
+                await asyncio.wait_for(
+                    message.reply(
+                        "❌ <b>/setqr failed.</b> "
+                        "Heroku logs mein <code>[QR_ERROR]</code> ke baad wala error check karo."
+                    ),
+                    timeout=12
                 )
             except Exception as reply_exc:
-                print(f"[QR_ERROR] Could not send error reply: {reply_exc}")
+                print(f"[QR_ERROR] error reply failed: {type(reply_exc).__name__}: {reply_exc}")
 
     @app.on_message(filters.command("showqr") & filters.private)
     @owner_only
