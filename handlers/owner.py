@@ -197,6 +197,28 @@ def register_owner_handlers(app: Client):
         await message.reply("✅ Payment instructions deleted.")
 
 
+    @app.on_message(filters.command("setphoto") & filters.private)
+    @owner_only
+    async def set_photo_cmd(client: Client, message: Message):
+        replied = message.reply_to_message
+        if not replied:
+            await message.reply("⚠️ Photo par direct reply karke /setphoto bhejo.")
+            return
+
+        file_id = None
+        if replied.photo:
+            file_id = replied.photo.file_id
+        elif replied.document and (replied.document.mime_type or "").startswith("image/"):
+            file_id = replied.document.file_id
+
+        if not file_id:
+            await message.reply("⚠️ Reply ki hui message mein photo/image honi chahiye.")
+            return
+
+        await db.set_payment_qr_file_id(file_id)
+        await message.reply("✅ Payment photo database mein save ho gayi. /showqr se dekh sakte ho.")
+
+
     @app.on_message(filters.command("showqr") & filters.private)
     @owner_only
     async def show_qr_cmd(client: Client, message: Message):
