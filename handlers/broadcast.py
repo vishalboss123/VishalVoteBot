@@ -118,15 +118,31 @@ def register_broadcast_handlers(app: Client):
     @app.on_message(filters.command("broadcast") & filters.private)
     @owner_only
     async def broadcast_start(client: Client, message: Message):
-        await db.save_broadcast_draft(OWNER_ID, {
-            "status": "awaiting_content", "buttons": [],
-            "source_chat_id": None, "source_message_id": None
-        })
-        await message.reply(
-            "📣 <b>Broadcast setup started</b>\n\n"
-            "Ab apna text/photo/video ya supported media message bhejo. "
-            "Uske baad buttons add kar sakte ho.\n\nCancel: <code>/bccancel</code>"
-        )
+        print(f"[BROADCAST] STEP 1 /broadcast handler entered owner_id={getattr(getattr(message, 'from_user', None), 'id', None)}")
+        try:
+            print("[BROADCAST] STEP 2 saving awaiting_content draft")
+            await asyncio.wait_for(db.save_broadcast_draft(OWNER_ID, {
+                "status": "awaiting_content", "buttons": [],
+                "source_chat_id": None, "source_message_id": None
+            }), timeout=15)
+            print("[BROADCAST] STEP 3 draft saved")
+            await asyncio.wait_for(message.reply(
+                "📣 <b>Broadcast setup started</b>\n\n"
+                "Ab apna text/photo/video ya supported media message bhejo. "
+                "Uske baad buttons add kar sakte ho.\n\nCancel: <code>/bccancel</code>"
+            ), timeout=12)
+            print("[BROADCAST] STEP 4 setup reply sent")
+        except Exception as exc:
+            print(f"[BROADCAST_ERROR] {type(exc).__name__}: {exc}")
+            import traceback
+            traceback.print_exc()
+            try:
+                await asyncio.wait_for(message.reply(
+                    "❌ <b>/broadcast start failed.</b> Heroku logs mein "
+                    "<code>[BROADCAST_ERROR]</code> check karo."
+                ), timeout=12)
+            except Exception as reply_exc:
+                print(f"[BROADCAST_ERROR] error reply failed: {type(reply_exc).__name__}: {reply_exc}")
 
     # Keep this handler broad at registration time and authorize dynamically.
     # This avoids a stale/invalid OWNER_ID filter silently preventing capture.
@@ -140,11 +156,14 @@ def register_broadcast_handlers(app: Client):
         if not owner_id or not sender or getattr(sender, "id", None) != owner_id:
             return
 
+        print(f"[BROADCAST] CAPTURE STEP 1 owner message_id={getattr(message, 'id', None)}")
         try:
             text_content = getattr(message, "text", None)
             if text_content and text_content.lstrip().startswith("/"):
                 return
-            draft = await db.get_broadcast_draft(owner_id)
+            print("[BROADCAST] CAPTURE STEP 2 reading draft")
+            draft = await asyncio.wait_for(db.get_broadcast_draft(owner_id), timeout=15)
+            print(f"[BROADCAST] CAPTURE STEP 3 draft status={(draft or {}).get('status')}")
             if not draft or draft.get("status") != "awaiting_content":
                 return
 
@@ -162,10 +181,11 @@ def register_broadcast_handlers(app: Client):
             if chat is None or message_id is None:
                 await message.reply("❌ Message details read nahi ho paaye. Dobara content bhejo.")
                 return
-            await db.save_broadcast_draft(owner_id, {
+            await asyncio.wait_for(db.save_broadcast_draft(owner_id, {
                 **draft, "source_chat_id": chat.id,
                 "source_message_id": message_id, "status": "draft"
-            })
+            }), timeout=15)
+            print("[BROADCAST] CAPTURE STEP 4 draft content saved")
             await message.reply(
                 "✅ <b>Broadcast content saved.</b>\n\n"
                 "Button add karne ke liye:\n"
