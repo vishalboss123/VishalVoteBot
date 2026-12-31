@@ -140,38 +140,51 @@ def register_broadcast_handlers(app: Client):
         if not owner_id or not sender or getattr(sender, "id", None) != owner_id:
             return
 
-        text_content = getattr(message, "text", None)
-        if text_content and text_content.lstrip().startswith("/"):
-            return
-        draft = await db.get_broadcast_draft(owner_id)
-        if not draft or draft.get("status") != "awaiting_content":
-            return
+        try:
+            text_content = getattr(message, "text", None)
+            if text_content and text_content.lstrip().startswith("/"):
+                return
+            draft = await db.get_broadcast_draft(owner_id)
+            if not draft or draft.get("status") != "awaiting_content":
+                return
 
-        media = getattr(message, "media", None)
-        has_supported_media = any(
-            getattr(message, field, None) is not None
-            for field in ("photo", "document", "video", "animation", "audio", "voice", "video_note", "sticker")
-        )
-        if not (text_content or getattr(message, "caption", None) or media or has_supported_media):
-            await message.reply("❌ Text ya supported media message bhejo.")
-            return
+            media = getattr(message, "media", None)
+            has_supported_media = any(
+                getattr(message, field, None) is not None
+                for field in ("photo", "document", "video", "animation", "audio", "voice", "video_note", "sticker")
+            )
+            if not (text_content or getattr(message, "caption", None) or media or has_supported_media):
+                await message.reply("❌ Text ya supported media message bhejo.")
+                return
 
-        chat = getattr(message, "chat", None)
-        message_id = getattr(message, "id", None) or getattr(message, "message_id", None)
-        if chat is None or message_id is None:
-            await message.reply("❌ Message details read nahi ho paaye. Dobara content bhejo.")
-            return
-        await db.save_broadcast_draft(owner_id, {
-            **draft, "source_chat_id": chat.id,
-            "source_message_id": message_id, "status": "draft"
-        })
-        await message.reply(
-            "✅ <b>Broadcast content saved.</b>\n\n"
-            "Button add karne ke liye:\n"
-            "<code>/bcaddbutton Text | https://example.com | blue | 1 | emoji_id</code>\n"
-            "Colour: blue / green / red. Emoji ID optional hai.\n"
-            "Commands: /bclist, /bcremove, /bcpreview, /bcsend, /bccancel"
-        )
+            chat = getattr(message, "chat", None)
+            message_id = getattr(message, "id", None) or getattr(message, "message_id", None)
+            if chat is None or message_id is None:
+                await message.reply("❌ Message details read nahi ho paaye. Dobara content bhejo.")
+                return
+            await db.save_broadcast_draft(owner_id, {
+                **draft, "source_chat_id": chat.id,
+                "source_message_id": message_id, "status": "draft"
+            })
+            await message.reply(
+                "✅ <b>Broadcast content saved.</b>\n\n"
+                "Button add karne ke liye:\n"
+                "<code>/bcaddbutton Text | https://example.com | blue | 1 | emoji_id</code>\n"
+                "Colour: blue / green / red. Emoji ID optional hai.\n"
+                "Commands: /bclist, /bcremove, /bcpreview, /bcsend, /bccancel"
+            )
+        except Exception as exc:
+            print(f"[BROADCAST_CAPTURE_ERROR] {type(exc).__name__}: {exc}")
+            import traceback
+            traceback.print_exc()
+            try:
+                await message.reply(
+                    "❌ <b>Broadcast content save failed.</b> "
+                    "Draft preserve karne ki koshish ki gayi. Heroku logs mein "
+                    "<code>[BROADCAST_CAPTURE_ERROR]</code> check karo."
+                )
+            except Exception as reply_exc:
+                print(f"[BROADCAST_CAPTURE_ERROR] Could not send error reply: {reply_exc}")
 
     @app.on_message(filters.command("bcaddbutton") & filters.private)
     @owner_only
